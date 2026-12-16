@@ -336,7 +336,7 @@ pub fn bridge_stdio(pid: Option<u32>) -> std::io::Result<()> {
     let runtime = new_runtime()?;
     let result = runtime.block_on(async {
         let socket = connect(&path, server_pid).await?;
-        bridge(socket).await
+        bridge(socket, tokio::io::stdin(), tokio::io::stdout()).await
     });
     // Stdin's reader thread would otherwise hold a plain drop forever.
     runtime.shutdown_background();
@@ -367,29 +367,33 @@ async fn connect(
 }
 
 #[cfg(unix)]
-async fn bridge(socket: tokio::net::UnixStream) -> std::io::Result<()> {
+async fn bridge(
+    socket: tokio::net::UnixStream,
+    mut input: impl AsyncRead + Unpin + Send + 'static,
+    mut output: impl AsyncWrite + Unpin,
+) -> std::io::Result<()> {
     use tokio::io::AsyncWriteExt;
     let (mut from_socket, mut to_socket) = tokio::io::split(socket);
-    let (mut stdin, mut stdout) = (tokio::io::stdin(), tokio::io::stdout());
-    // A Unix socket can half-close, so replies still in flight after stdin ends are delivered.
-    let (_, done) = tokio::join!(
-        async {
-            let _ = pump(&mut stdin, &mut to_socket).await;
-            let _ = to_socket.shutdown().await;
-        },
-        pump(&mut from_socket, &mut stdout),
-    );
-    done
+    // A Unix socket can half-close, so replies still in flight after the
+    // input ends are delivered; the editor closing ends the bridge anyway.
+    tokio::spawn(async move {
+        let _ = pump(&mut input, &mut to_socket).await;
+        let _ = to_socket.shutdown().await;
+    });
+    pump(&mut from_socket, &mut output).await
 }
 
 #[cfg(windows)]
-async fn bridge(pipe: tokio::net::windows::named_pipe::NamedPipeClient) -> std::io::Result<()> {
+async fn bridge(
+    pipe: tokio::net::windows::named_pipe::NamedPipeClient,
+    mut input: impl AsyncRead + Unpin,
+    mut output: impl AsyncWrite + Unpin,
+) -> std::io::Result<()> {
     let (mut from_pipe, mut to_pipe) = tokio::io::split(pipe);
-    let (mut stdin, mut stdout) = (tokio::io::stdin(), tokio::io::stdout());
-    // A pipe has no half-close: the end of stdin ends the bridge.
+    // A pipe has no half-close: the end of the input ends the bridge.
     tokio::select! {
-        _ = pump(&mut stdin, &mut to_pipe) => Ok(()),
-        done = pump(&mut from_pipe, &mut stdout) => done,
+        _ = pump(&mut input, &mut to_pipe) => Ok(()),
+        done = pump(&mut from_pipe, &mut output) => done,
     }
 }
 
