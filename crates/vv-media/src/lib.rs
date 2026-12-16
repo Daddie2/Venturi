@@ -6,6 +6,7 @@ pub mod audio;
 pub mod audio_file;
 pub mod cache;
 pub mod decode;
+pub mod disk_cache;
 pub mod encode;
 pub mod hw;
 pub mod probe;
@@ -44,13 +45,9 @@ pub enum MediaError {
     Io(#[from] std::io::Error),
 }
 
-/// Global cache directory `$XDG_CACHE_HOME/venturi/<name>` (or
-/// `~/.cache/...`, `%LOCALAPPDATA%` on Windows, the system temp dir last).
+/// Folder of cache `name`: see `disk_cache`.
 pub fn cache_dir(name: &str) -> std::path::PathBuf {
-    vv_core::dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("venturi")
-        .join(name)
+    disk_cache::dir(name)
 }
 
 /// Test fixture (vv-app's too): generates `output` with the ffmpeg CLI.

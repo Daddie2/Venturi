@@ -12,6 +12,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 mod app_menu;
 mod color_window;
 mod compressor_panel;
+mod disk_caches;
 mod eq_panel;
 mod export_dialog;
 mod eyedropper;
@@ -20,9 +21,11 @@ mod grade_panel;
 mod hw_decode;
 mod i18n;
 mod keyframe_editor;
+mod langpacks;
 mod library;
 mod library_copy;
 mod library_ui;
+mod limiter_panel;
 mod mask_overlay;
 mod mask_panel;
 mod mcp_host;
@@ -50,6 +53,7 @@ mod theme;
 mod thumbnail_worker;
 mod timeline_audio;
 mod timeline_ui;
+mod transcript_panel;
 mod transport;
 mod viewer_overlay;
 mod viewer_waveform;
@@ -163,11 +167,13 @@ struct PanelTarget {
 }
 
 /// Tab of the properties panel: the parameters of a video clip, those
-/// of its audio part, or the list of everything that is selected.
+/// of its audio part, the transcript of an audio track, or the list of
+/// everything that is selected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PropertiesTab {
     Video,
     Audio,
+    Transcript,
     Selection,
 }
 
@@ -469,13 +475,16 @@ struct VenturiApp {
     /// Paste from the menu: the clipboard's text arrives as a `Paste`
     /// event the next frame.
     menu_paste_pending: bool,
+    /// Ctrl+S: saved at the end of the frame, after the panels applied
+    /// what was typed in the same frame.
+    save_requested: bool,
     speed_dialog: Option<speed_dialog::SpeedDialog>,
     silence_dialog: Option<silence_dialog::SilenceDialog>,
     /// Proposed again at the next silence removal of the session.
     silence_params: vv_session::silence::SilenceParams,
-    /// Speech detected in the streams already analyzed, per
-    /// `(content_hash, stream)`.
-    silence_speech: HashMap<(u64, usize), vv_session::silence::SpeechAnalysis>,
+    transcript_panel: transcript_panel::TranscriptPanel,
+    langpacks: langpacks::Langpacks,
+    disk_caches: disk_caches::DiskCaches,
     /// Attributes ticked in the last "paste attributes": proposed again the
     /// next time, as in the other NLEs.
     paste_attributes_selection: std::collections::HashSet<paste_attributes::Attribute>,
@@ -620,10 +629,13 @@ impl Default for VenturiApp {
             },
             copied_media: Vec::new(),
             menu_paste_pending: false,
+            save_requested: false,
             speed_dialog: None,
             silence_dialog: None,
             silence_params: Default::default(),
-            silence_speech: HashMap::new(),
+            transcript_panel: Default::default(),
+            langpacks: Default::default(),
+            disk_caches: Default::default(),
             paste_attributes_selection: Default::default(),
             paste_attributes_keyframe_mode: paste_attributes::KeyframeMode::MaintainTiming,
             last_export_settings: None,
@@ -1501,7 +1513,7 @@ impl VenturiApp {
             resolution,
             tracks,
             markers: Vec::new(),
-            master: Default::default(),
+            master: self.default_master_strip(),
         };
         let mut add = vv_core::AddEntities::new(vv_core::CommandLabel::NewTimeline);
         let (id, _) = add.timeline(&mut self.session.project, timeline, None);
@@ -1528,8 +1540,30 @@ impl VenturiApp {
             resolution,
             tracks: vec![Track::new(TrackKind::Video), Track::new(TrackKind::Audio)],
             markers: Vec::new(),
-            master: Default::default(),
+            master: self.default_master_strip(),
         })
+    }
+
+    /// The master of a new timeline: the default chain preset, if any.
+    fn default_master_strip(&self) -> vv_core::ChannelStrip {
+        let effects = self
+            .settings
+            .default_master_chain
+            .as_deref()
+            .and_then(|name| self.settings.chain_presets.iter().find(|p| p.name == name))
+            .map(|preset| {
+                preset
+                    .params
+                    .iter()
+                    .cloned()
+                    .map(vv_core::AudioEffect::with_fresh_ids)
+                    .collect()
+            })
+            .unwrap_or_default();
+        vv_core::ChannelStrip {
+            effects,
+            ..Default::default()
+        }
     }
 
     /// Opens a timeline as the top level one: the breadcrumb of the compound
@@ -2295,7 +2329,7 @@ impl VenturiApp {
             video_start,
             TargetTracks {
                 video: Some(video_track),
-                extra_audio: None,
+                audio: None,
             },
         );
     }
@@ -2388,47 +2422,59 @@ impl VenturiApp {
         any_video: bool,
         any_audio: bool,
     ) -> Option<TargetTracks> {
-        let video = if !any_video {
-            None
-        } else {
-            Some(match target {
-                timeline_ui::MediaDropTarget::NewVideoTrack => timeline_ui::add_track(
-                    &mut self.session.project,
-                    &mut self.session.history,
-                    timeline_id,
-                    TrackKind::Video,
-                ),
-                timeline_ui::MediaDropTarget::Track(track) => {
-                    if self.session.project.timelines[timeline_id].is_locked(track) {
-                        return None;
-                    }
-                    track
-                }
-                _ => match self.session.project.timelines[timeline_id]
-                    .first_unlocked_track_index(TrackKind::Video)
-                {
-                    Some(track) => track,
-                    // No free video track: one is created.
-                    None => timeline_ui::add_track(
-                        &mut self.session.project,
-                        &mut self.session.history,
-                        timeline_id,
-                        TrackKind::Video,
-                    ),
-                },
-            })
-        };
-        let extra_audio = if target == timeline_ui::MediaDropTarget::NewAudioTrack && any_audio {
-            Some(timeline_ui::add_track(
+        if let timeline_ui::MediaDropTarget::Track(track) = target
+            && self.session.project.timelines[timeline_id].is_locked(track)
+        {
+            return None;
+        }
+        let audio = match target {
+            _ if !any_audio => None,
+            timeline_ui::MediaDropTarget::NewAudioTrack => Some(timeline_ui::add_track(
                 &mut self.session.project,
                 &mut self.session.history,
                 timeline_id,
                 TrackKind::Audio,
-            ))
-        } else {
-            None
+            )),
+            timeline_ui::MediaDropTarget::Track(track)
+                if self.session.project.timelines[timeline_id].tracks[track].kind
+                    == TrackKind::Audio =>
+            {
+                Some(track)
+            }
+            _ => None,
         };
-        Some(TargetTracks { video, extra_audio })
+        let video = match target {
+            _ if !any_video => None,
+            timeline_ui::MediaDropTarget::NewVideoTrack => Some(timeline_ui::add_track(
+                &mut self.session.project,
+                &mut self.session.history,
+                timeline_id,
+                TrackKind::Video,
+            )),
+            timeline_ui::MediaDropTarget::Track(track) => Some(track),
+            _ => {
+                // The video follows a new audio track: A3 → V3.
+                let rank = audio
+                    .filter(|_| target == timeline_ui::MediaDropTarget::NewAudioTrack)
+                    .and_then(|a| {
+                        self.session.project.timelines[timeline_id]
+                            .tracks_of_kind(TrackKind::Audio)
+                            .position(|(i, _)| i == a)
+                    })
+                    .unwrap_or(0);
+                Some(
+                    vv_core::edit::unlocked_track_from_rank(
+                        &mut self.session.project,
+                        &mut self.session.history,
+                        timeline_id,
+                        TrackKind::Video,
+                        rank,
+                    )
+                    .0,
+                )
+            }
+        };
+        Some(TargetTracks { video, audio })
     }
 
     fn insert_media_clip(
@@ -2468,7 +2514,12 @@ impl VenturiApp {
             return;
         };
         let before = self.settings.clone();
-        let response = dialog.show(ctx, &mut self.settings);
+        let response = dialog.show(
+            ctx,
+            &mut self.settings,
+            &mut self.langpacks,
+            &mut self.disk_caches,
+        );
         if self.settings.mcp_enabled != before.mcp_enabled {
             self.apply_mcp_setting(ctx);
         }
@@ -2484,6 +2535,18 @@ impl VenturiApp {
                 };
                 dlg.pick_folder()
             });
+        }
+        if let Some(name) = response.cache.pick_dir {
+            let start = vv_media::disk_cache::dir(name);
+            self.spawn_file_dialog(project_io::DialogKind::CacheFolder(name), move |dlg| {
+                dlg.set_directory(start).pick_folder()
+            });
+        }
+        if let Some(name) = response.cache.reset_dir {
+            self.set_cache_dir(name, None);
+        }
+        if !response.cache.clear.is_empty() {
+            self.clear_disk_caches(ctx, response.cache.clear);
         }
         if !response.changed {
             return;
@@ -2505,6 +2568,54 @@ impl VenturiApp {
             render_ahead.set_cache_budget_bytes(self.settings.cache_budget_bytes);
         }
         self.persist_settings();
+    }
+
+    /// `None` is the default folder. A cache moves empty: what the old folder
+    /// holds stays there.
+    pub(crate) fn set_cache_dir(&mut self, name: &'static str, dir: Option<PathBuf>) {
+        let old = vv_media::disk_cache::dir(name);
+        if let Some(dir) = &dir
+            && let Err(e) = vv_media::disk_cache::adopt(name, dir)
+        {
+            self.disk_caches.error = Some(disk_caches::adopt_error_text(name, dir, &e));
+            return;
+        }
+        match dir.filter(|d| *d != vv_media::disk_cache::default_dir(name)) {
+            Some(dir) => self.settings.cache_dirs.insert(name.to_owned(), dir),
+            None => self.settings.cache_dirs.remove(name),
+        };
+        // This cache alone: reapplying all could move another under its workers.
+        vv_media::disk_cache::set_dir(name, self.settings.cache_dirs.get(name).cloned());
+        self.disk_caches.error = None;
+        if vv_media::disk_cache::dir(name) == old {
+            return;
+        }
+        self.disk_caches.invalidate();
+        self.after_disk_cache_change(&[name]);
+        self.persist_settings();
+    }
+
+    fn clear_disk_caches(&mut self, ctx: &egui::Context, names: Vec<&'static str>) {
+        // Its encode would land in the folder being emptied.
+        if names.contains(&"proxies") {
+            self.proxy_worker = None;
+        }
+        self.disk_caches.clear(ctx, names);
+    }
+
+    fn poll_disk_caches(&mut self) {
+        let cleared = self.disk_caches.poll();
+        if !cleared.is_empty() {
+            self.after_disk_cache_change(&cleared);
+        }
+    }
+
+    /// The proxies are made again where they now belong.
+    fn after_disk_cache_change(&mut self, names: &[&'static str]) {
+        if names.contains(&"proxies") {
+            self.proxy_worker = None;
+            self.apply_proxy_settings();
+        }
     }
 
     /// A GPU decoder chosen explicitly that cannot open: the setting moves
@@ -2859,7 +2970,18 @@ impl VenturiApp {
         let target = video_targets
             .first()
             .copied()
-            .filter(|t| t.clip_id == clip_id && self.browsing.is_none());
+            .filter(|t| t.clip_id == clip_id && self.browsing.is_none())
+            .filter(|t| {
+                // The key may be gone (removed, undone) while picking.
+                let tl = self
+                    .timeline_id
+                    .map(|id| &self.session.project.timelines[id]);
+                target_effects(tl, t).is_some_and(|e| {
+                    e.filters
+                        .iter()
+                        .any(|f| f.kind == vv_core::FilterKind::ChromaKey)
+                })
+            });
         let Some((timeline_id, info)) = self
             .timeline_id
             .zip(target)
@@ -4208,6 +4330,7 @@ impl eframe::App for VenturiApp {
         // host thread between frames (see `mcp_host`).
         self.mcp_checkout();
         self.frame_ui(ui, frame);
+        self.save_if_requested();
         self.mcp_checkin(&ui.ctx().clone());
     }
 
@@ -4226,6 +4349,12 @@ impl eframe::App for VenturiApp {
 }
 
 impl VenturiApp {
+    fn save_if_requested(&mut self) {
+        if std::mem::take(&mut self.save_requested) {
+            self.save_project();
+        }
+    }
+
     fn undo_group_open(&self) -> bool {
         self.edit_drag_group.is_some() || self.timeline_state.holds_undo_group()
     }
@@ -4269,6 +4398,10 @@ impl VenturiApp {
         self.poll_dropped_files(&ui.ctx().clone());
         self.poll_clipboard_image();
         self.poll_plugin_scan();
+        self.langpacks.poll();
+        self.poll_disk_caches();
+        self.poll_transcription();
+        self.langpacks.in_use = self.transcript_panel.job_language();
         self.follow_hw_decode_fallback();
         // What the session applies would land inside the open group.
         if self.edit_drag_group.is_none() && !self.timeline_state.holds_undo_group() {
@@ -4704,6 +4837,8 @@ impl VenturiApp {
             let presets_before = (
                 self.settings.compressor_presets.clone(),
                 self.settings.eq_presets.clone(),
+                self.settings.chain_presets.clone(),
+                self.settings.default_master_chain.clone(),
             );
             let installed = vv_plugin::installed();
             pending_effects.extend(mixer_panel::show_mixer(
@@ -4716,6 +4851,8 @@ impl VenturiApp {
                 mixer_panel::EffectPresets {
                     compressor: &mut self.settings.compressor_presets,
                     eq: &mut self.settings.eq_presets,
+                    chain: &mut self.settings.chain_presets,
+                    default_master_chain: &mut self.settings.default_master_chain,
                 },
                 &mixer_panel::ChainView {
                     installed: &installed,
@@ -4749,8 +4886,19 @@ impl VenturiApp {
                 self.start_plugin_scan(ui.ctx(), true);
             }
             // Saved at once: a preset must not wait for the periodic save.
-            if (&self.settings.compressor_presets, &self.settings.eq_presets)
-                != (&presets_before.0, &presets_before.1)
+            let presets_after = (
+                &self.settings.compressor_presets,
+                &self.settings.eq_presets,
+                &self.settings.chain_presets,
+                &self.settings.default_master_chain,
+            );
+            if presets_after
+                != (
+                    &presets_before.0,
+                    &presets_before.1,
+                    &presets_before.2,
+                    &presets_before.3,
+                )
             {
                 self.persist_settings();
             }
@@ -5150,6 +5298,7 @@ fn main() -> eframe::Result<()> {
         .as_deref()
         .map(settings::Settings::load)
         .unwrap_or_default();
+    let cache_errors = settings.apply_cache_dirs();
     if settings.intel_experimental_decode {
         // SAFETY: no other thread started yet.
         unsafe { hw_decode::enable_intel_experimental_decode() };
@@ -5212,6 +5361,7 @@ fn main() -> eframe::Result<()> {
             }
             app.settings = settings;
             app.settings.language.apply();
+            app.disk_caches.error = (!cache_errors.is_empty()).then(|| cache_errors.join("\n"));
             // Seeded even when empty so nothing scans on the UI thread.
             vv_plugin::set_installed(app.settings.vst3_plugins.clone().unwrap_or_default());
             if app.settings.needs_plugin_scan() {
@@ -5320,7 +5470,14 @@ fn run_mcp_server(project: Option<PathBuf>) -> ! {
             std::process::exit(1);
         }
     };
-    seed_installed_from_settings(settings::Settings::default_path().as_deref());
+    let settings_path = settings::Settings::default_path();
+    seed_installed_from_settings(settings_path.as_deref());
+    // Its transcripts are where the app keeps them.
+    if let Some(path) = &settings_path {
+        for error in settings::Settings::load(path).apply_cache_dirs() {
+            eprintln!("cache folder: {error}");
+        }
+    }
     let mut session = vv_session::Session::default();
     if let Some(path) = project
         && let Err(e) = session.open(&path)
