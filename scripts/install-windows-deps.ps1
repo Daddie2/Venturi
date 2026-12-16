@@ -44,9 +44,9 @@ if (-not (Test-Path (Join-Path $ffmpeg 'bin\avcodec-*.dll'))) {
     # GPL shared build (libx264, librubberband, NVENC, Vulkan, D3D11VA) from a
     # dated BtbN release, so builds are reproducible. Bump the tag and the hash
     # together; the hash is the one listed in that release's checksums.sha256.
-    $tag = 'autobuild-2026-11-27-12-42'
-    $name = 'ffmpeg-n9.0.2-982-g836df4e858-win64-gpl-shared-9.0'
-    $sha256 = '94687d75c4d653c99cc071022f11b3990f0eb50aff185d1f5983b02eb2947af9'
+    $tag = 'autobuild-2026-12-15-12-47'
+    $name = 'ffmpeg-n9.1-36-g6a99270c64-win64-gpl-shared-9.1'
+    $sha256 = '171a3a20c782dcb47131bd6c3b09398bae2ca4bbed8bc8a68bab425ea197869c'
     $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/$tag/$name.zip"
     New-Item -ItemType Directory -Force $deps | Out-Null
     $zip = Join-Path $deps 'ffmpeg.zip'
