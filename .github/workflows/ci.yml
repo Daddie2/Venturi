@@ -148,4 +148,5 @@ jobs:
         run: |
           . scripts\windows-env.ps1
           cargo test -p vv-core -p vv-plugin
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test -p vv-mcp socket::
