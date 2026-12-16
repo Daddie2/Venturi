@@ -266,6 +266,13 @@ fn pipe_instance(
 }
 
 #[cfg(windows)]
+fn next_instance(path: &Path) -> Option<tokio::net::windows::named_pipe::NamedPipeServer> {
+    pipe_instance(path, false)
+        .inspect_err(|e| eprintln!("MCP pipe server stopped: no new instance: {e}"))
+        .ok()
+}
+
+#[cfg(windows)]
 async fn accept(
     mut listener: tokio::net::windows::named_pipe::NamedPipeServer,
     path: PathBuf,
@@ -277,11 +284,14 @@ async fn accept(
         tokio::select! {
             _ = &mut stop => return,
             connected = listener.connect() => if connected.is_err() {
+                // A client gone before the connect can leave the instance unusable.
+                let Some(next) = next_instance(&path) else { return };
+                listener = next;
                 continue;
             },
         }
         // The connected instance is the client's stream; the next client needs a new one.
-        let Ok(next) = pipe_instance(&path, false) else {
+        let Some(next) = next_instance(&path) else {
             return;
         };
         let stream = std::mem::replace(&mut listener, next);
@@ -361,7 +371,18 @@ async fn connect(
     path: &Path,
     server_pid: u32,
 ) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
-    let pipe = tokio::net::windows::named_pipe::ClientOptions::new().open(path)?;
+    use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
+    let mut attempts = 0;
+    let pipe = loop {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(path) {
+            // Every instance is taken until the server creates the next one.
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && attempts < 50 => {
+                attempts += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            result => break result?,
+        }
+    };
     crate::pipe_security::check_server(&pipe, server_pid)?;
     Ok(pipe)
 }
