@@ -765,10 +765,14 @@ fn integrations_section(ui: &mut egui::Ui, settings: &mut Settings, forced: bool
             let path = exe.display().to_string();
             PathBuf::from(path.strip_suffix(" (deleted)").unwrap_or(&path))
         });
-    let command = format!(
-        "{} mcp --attach",
-        exe.map_or_else(|| "vv-app".into(), |exe| exe.display().to_string())
-    );
+    let exe = exe.map_or_else(|| "vv-app".into(), |exe| exe.display().to_string());
+    // Quoted, a path with spaces stays one argument in sh, cmd and PowerShell.
+    let exe = if exe.contains(' ') {
+        format!("\"{exe}\"")
+    } else {
+        exe
+    };
+    let command = format!("{exe} mcp --attach");
     ui.add(
         egui::TextEdit::singleline(&mut command.as_str())
             .code_editor()
