@@ -86,8 +86,9 @@ points libclang at the MSVC headers through `INCLUDE`: with a newer Visual
 Studio installed without its C++ tools, the bindings otherwise fail on
 `'stdint.h' file not found`.
 
-The window renders through Direct3D 12 or Vulkan, whichever `wgpu` picks;
-Vulkan video decoding and export need the GPU vendor's driver. Settings live
+The window renders through Direct3D 12 (OpenGL as a fallback); set
+`WGPU_BACKEND=vulkan` to render through Vulkan instead. Vulkan video decoding
+and export need the GPU vendor's driver either way. Settings live
 in `%APPDATA%\venturi`, the library (which holds copies of the media) and the
 caches in `%LOCALAPPDATA%\venturi`, so roaming profiles do not sync them.
 VST3 plugins are found in `%COMMONPROGRAMFILES%\VST3` and
