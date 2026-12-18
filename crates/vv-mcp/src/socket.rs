@@ -38,7 +38,11 @@ fn pipe_prefix() -> String {
 /// The pipes of this user's editors, by pid: a pipe goes away with its process.
 #[cfg(windows)]
 pub fn live_sockets(dir: &Path) -> Vec<(u32, PathBuf)> {
-    let prefix = pipe_prefix();
+    live_pipes(dir, &pipe_prefix())
+}
+
+#[cfg(windows)]
+fn live_pipes(dir: &Path, prefix: &str) -> Vec<(u32, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -46,7 +50,7 @@ pub fn live_sockets(dir: &Path) -> Vec<(u32, PathBuf)> {
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name();
-            let pid = pid_of(Path::new(name.to_str()?.strip_prefix(&prefix)?))?;
+            let pid = pid_of(Path::new(name.to_str()?.strip_prefix(prefix)?))?;
             Some((pid, dir.join(name)))
         })
         .collect();
