@@ -2,6 +2,7 @@ use super::*;
 use crate::{channel, run_headless};
 use rmcp::model::{CallToolRequestParams, ClientConfig};
 use rmcp::{ClientHandler, ServiceExt};
+#[cfg(unix)]
 use vv_media::test_support::TempDir;
 use vv_session::Session;
 
@@ -14,8 +15,23 @@ impl ClientHandler for Client {
     }
 }
 
+#[cfg(unix)]
 fn test_dir(name: &str) -> TempDir {
     TempDir::new(&format!("vv-mcp-socket-{name}"))
+}
+
+/// A socket path no other test or editor uses; the guard cleans up after it.
+#[cfg(unix)]
+fn test_socket(name: &str) -> (TempDir, PathBuf) {
+    let dir = test_dir(name);
+    let path = dir.join("mcp-1.sock");
+    (dir, path)
+}
+
+#[cfg(windows)]
+fn test_socket(name: &str) -> ((), PathBuf) {
+    let pipe = format!("vv-mcp-test-{name}-{}", std::process::id());
+    ((), socket_dir().join(pipe))
 }
 
 fn wait_for(what: &str, condition: impl Fn() -> bool) {
@@ -28,20 +44,27 @@ fn wait_for(what: &str, condition: impl Fn() -> bool) {
 
 #[tokio::test]
 async fn clients_connect_through_the_socket_and_are_counted() {
-    let dir = test_dir("serve");
+    let (_dir, path) = test_socket("serve");
     let (handle, inbox) = channel(|| {});
     let host = std::thread::spawn(move || {
         run_headless(Session::default(), inbox);
     });
-    let server = SocketServer::start_at(handle, dir.join("mcp-1.sock")).unwrap();
-    let path = server.path().to_owned();
-    use std::os::unix::fs::PermissionsExt;
-    assert_eq!(
-        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
+    let server = SocketServer::start_at(handle, path.clone()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
 
+    #[cfg(unix)]
     let stream = tokio::net::UnixStream::connect(&path).await.unwrap();
+    #[cfg(windows)]
+    let stream = tokio::net::windows::named_pipe::ClientOptions::new()
+        .open(&path)
+        .unwrap();
     let client = Client.serve(stream).await.unwrap();
     wait_for("the client is counted", || server.clients() == 1);
     let project = client
@@ -57,6 +80,7 @@ async fn clients_connect_through_the_socket_and_are_counted() {
     host.join().unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn live_sockets_drop_the_leftovers_of_dead_editors() {
     let dir = test_dir("live");
@@ -69,4 +93,18 @@ fn live_sockets_drop_the_leftovers_of_dead_editors() {
     assert_eq!(live, vec![(10, dir.join("mcp-10.sock"))]);
     assert!(!dir.join("mcp-20.sock").exists());
     assert!(dir.join("notes.txt").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn live_sockets_list_the_pipe_of_a_running_editor_by_pid() {
+    let pid = std::process::id();
+    let (handle, _inbox) = channel(|| {});
+    let server = SocketServer::start_at(handle, socket_dir().join(socket_name(pid))).unwrap();
+
+    let live = live_sockets(&socket_dir());
+
+    assert!(live.contains(&(pid, server.path().to_owned())), "{live:?}");
+    drop(server);
+    assert!(!live_sockets(&socket_dir()).iter().any(|(p, _)| *p == pid));
 }

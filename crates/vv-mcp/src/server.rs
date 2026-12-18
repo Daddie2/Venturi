@@ -459,12 +459,12 @@ impl ServerHandler for VenturiServer {
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn protocol_writer(out: ProtocolOut) -> tokio::fs::File {
     tokio::fs::File::from_std(out)
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn protocol_writer(_: ProtocolOut) -> tokio::io::Stdout {
     tokio::io::stdout()
 }

@@ -32,7 +32,7 @@ pub struct McpHandle {
 }
 
 impl McpHandle {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(crate) fn notify(&self) {
         (self.notify)();
     }
