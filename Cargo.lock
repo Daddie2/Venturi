@@ -4984,6 +4984,7 @@ dependencies = [
  "vv-plugin",
  "vv-render",
  "vv-session",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5010,6 +5011,7 @@ dependencies = [
  "vst3",
  "vv-audio",
  "vv-core",
+ "windows-sys 0.61.2",
  "x11rb",
 ]
 

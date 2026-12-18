@@ -19,6 +19,9 @@ vv-core = { path = "../vv-core" }
 vv-render = { path = "../vv-render" }
 vv-session = { path = "../vv-session" }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Console", "Win32_System_Pipes", "Win32_System_Threading"] }
+
 [dev-dependencies]
 rmcp = { version = "3.4.1", features = ["client"] }
 tokio = { version = "1", features = ["macros", "rt", "io-util"] }
