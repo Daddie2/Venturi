@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::ffi::c_char;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
@@ -77,7 +77,7 @@ impl LoadError {
         }
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux", test))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows, test))]
     fn loaded(msg: impl Into<String>) -> Self {
         Self {
             msg: msg.into(),
@@ -201,7 +201,27 @@ fn so_file_name(stem: &std::ffi::OsStr) -> std::ffi::OsString {
     name
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+// Old plugins are a bare DLL named .vst3; bundles keep it under the arch folder.
+#[cfg(windows)]
+fn binary_path(bundle: &Path) -> Result<PathBuf, String> {
+    if bundle.is_file() {
+        return Ok(bundle.to_path_buf());
+    }
+    let name = bundle
+        .file_name()
+        .ok_or_else(|| format!("bad bundle path {}", bundle.display()))?;
+    Ok(bundle.join("Contents").join(windows_arch_dir()).join(name))
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_arch_dir() -> String {
+    match std::env::consts::ARCH {
+        "aarch64" => "arm64-win".into(),
+        arch => format!("{arch}-win"),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn binary_path(_bundle: &Path) -> Result<PathBuf, String> {
     Err("VST3 plugins are not supported on this platform".into())
 }
@@ -214,14 +234,14 @@ pub fn bundle_binary(bundle: &Path) -> Option<PathBuf> {
     binary_path(bundle).ok()
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn load(_bundle: &Path) -> Result<Module, LoadError> {
     Err(LoadError::early(
         "VST3 plugins are not supported on this platform",
     ))
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn load(bundle: &Path) -> Result<Module, LoadError> {
     #[cfg(target_os = "macos")]
     let cf_bundle = bundle_ref(bundle)?;
@@ -238,10 +258,11 @@ fn load(bundle: &Path) -> Result<Module, LoadError> {
     enter(&library, handle, cf_bundle).map_err(LoadError::loaded)?;
     #[cfg(not(target_os = "macos"))]
     enter(&library, handle).map_err(LoadError::loaded)?;
-    // SAFETY: GetPluginFactory is the VST3 module entry point with this signature.
+    // SAFETY: GetPluginFactory is the VST3 module entry point with this signature
+    // ("system": PLUGIN_API is stdcall on 32-bit Windows, C elsewhere).
     let raw = unsafe {
         library
-            .get::<unsafe extern "C" fn() -> *mut c_void>(b"GetPluginFactory\0")
+            .get::<unsafe extern "system" fn() -> *mut c_void>(b"GetPluginFactory\0")
             .map(|get| get())
     };
     // SAFETY: a non-null result is an owned reference to the factory.
@@ -309,6 +330,27 @@ fn enter(library: &libloading::Library, handle: *mut c_void) -> Result<(), Strin
     ok.then_some(()).ok_or_else(|| "ModuleEntry failed".into())
 }
 
+#[cfg(windows)]
+fn open(bin: &Path) -> Result<(ManuallyDrop<libloading::Library>, *mut c_void), libloading::Error> {
+    use libloading::os::windows::{LOAD_WITH_ALTERED_SEARCH_PATH, Library};
+    // SAFETY: loading a plugin runs its initialisers; that is what hosting means.
+    // The altered search path finds the DLLs the plugin ships next to its binary.
+    let lib = unsafe { Library::load_with_flags(bin, LOAD_WITH_ALTERED_SEARCH_PATH)? };
+    Ok((ManuallyDrop::new(lib.into()), std::ptr::null_mut()))
+}
+
+#[cfg(windows)]
+fn enter(library: &libloading::Library, _handle: *mut c_void) -> Result<(), String> {
+    // SAFETY: InitDll is the VST3 Windows entry point, `bool PLUGIN_API ()`.
+    let ok = unsafe {
+        let Ok(entry) = library.get::<unsafe extern "system" fn() -> bool>(b"InitDll\0") else {
+            return Ok(());
+        };
+        entry()
+    };
+    ok.then_some(()).ok_or_else(|| "InitDll failed".into())
+}
+
 // Plugins fill these arrays; a missing NUL must not read past the end.
 pub(crate) fn c_str(chars: &[c_char]) -> String {
     let len = chars.iter().position(|&c| c == 0).unwrap_or(chars.len());
@@ -316,16 +358,18 @@ pub(crate) fn c_str(chars: &[c_char]) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 fn exit(library: &libloading::Library) {
     let name: &[u8] = if cfg!(target_os = "macos") {
         b"bundleExit\0"
+    } else if cfg!(windows) {
+        b"ExitDll\0"
     } else {
         b"ModuleExit\0"
     };
-    // SAFETY: both exit points are `bool ()` functions in the VST3 spec.
+    // SAFETY: every exit point is a `bool PLUGIN_API ()` function in the VST3 spec.
     unsafe {
-        if let Ok(f) = library.get::<unsafe extern "C" fn() -> bool>(name) {
+        if let Ok(f) = library.get::<unsafe extern "system" fn() -> bool>(name) {
             f();
         }
     }

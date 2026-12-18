@@ -132,21 +132,27 @@ fn build_bundle() -> PathBuf {
     // partial file and a dylib already loaded keeps its old inode.
     let root = target.join("fixture").join("bundle");
     let bundle = root.join(format!("{BUNDLE}.vst3"));
-    let (dir, file) = if cfg!(target_os = "macos") {
-        ("MacOS".to_string(), BUNDLE.to_string())
-    } else {
-        (
-            format!("{}-linux", std::env::consts::ARCH),
-            format!("{BUNDLE}.so"),
-        )
-    };
+    #[cfg(target_os = "macos")]
+    let (dir, file) = ("MacOS".to_string(), BUNDLE.to_string());
+    #[cfg(windows)]
+    let (dir, file) = (crate::module::windows_arch_dir(), format!("{BUNDLE}.vst3"));
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let (dir, file) = (
+        format!("{}-linux", std::env::consts::ARCH),
+        format!("{BUNDLE}.so"),
+    );
     let bin_dir = bundle.join("Contents").join(dir);
     std::fs::create_dir_all(&bin_dir).expect("create bundle dir");
     static CALLS: AtomicUsize = AtomicUsize::new(0);
     let call = CALLS.fetch_add(1, Ordering::Relaxed);
     let tmp = root.join(format!(".{BUNDLE}-{}-{call}.tmp", std::process::id()));
     std::fs::copy(&cdylib, &tmp).expect("copy fixture binary");
-    std::fs::rename(&tmp, bin_dir.join(file)).expect("install fixture binary");
+    let installed = bin_dir.join(file);
+    if let Err(e) = std::fs::rename(&tmp, &installed) {
+        // Windows refuses to replace a DLL another test process has loaded: keep that copy.
+        let _ = std::fs::remove_file(&tmp);
+        assert!(installed.is_file(), "install fixture binary: {e}");
+    }
     bundle
 }
 
@@ -173,7 +179,10 @@ fn cdylib_path(cargo_json: &str) -> Option<PathBuf> {
         })
         .flat_map(|m| m["filenames"].as_array().cloned().unwrap_or_default())
         .filter_map(|f| f.as_str().map(PathBuf::from))
-        .find(|p| p.extension().is_some_and(|e| e == "dylib" || e == "so"))
+        .find(|p| {
+            p.extension()
+                .is_some_and(|e| e == "dylib" || e == "so" || e == "dll")
+        })
 }
 
 #[cfg(test)]

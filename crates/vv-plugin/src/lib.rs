@@ -1,3 +1,6 @@
+// vst3's enum constants are c_int on Windows and c_uint elsewhere: casts needed
+// off Windows are no-ops there.
+#![cfg_attr(windows, allow(clippy::unnecessary_cast))]
 mod module;
 mod scan;
 #[cfg(any(test, feature = "testing"))]

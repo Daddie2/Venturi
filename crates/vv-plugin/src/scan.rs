@@ -31,11 +31,15 @@ impl PluginInfo {
     }
 }
 
+// User dirs first: the first copy of a class id wins the scan dedupe.
 pub fn default_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    if cfg!(target_os = "macos") {
-        // User dirs first: the first copy of a class id wins the scan dedupe.
+    let env_dir = |var| std::env::var_os(var).map(PathBuf::from);
+    let home = env_dir("HOME");
+    if cfg!(windows) {
+        dirs.extend(env_dir("LOCALAPPDATA").map(|d| d.join(r"Programs\Common\VST3")));
+        dirs.extend(env_dir("CommonProgramFiles").map(|d| d.join("VST3")));
+    } else if cfg!(target_os = "macos") {
         dirs.extend(home.map(|h| h.join("Library/Audio/Plug-Ins/VST3")));
         dirs.push(PathBuf::from("/Library/Audio/Plug-Ins/VST3"));
     } else {

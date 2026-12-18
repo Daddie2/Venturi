@@ -1,5 +1,8 @@
 //! A stereo gain VST3 used as a host test fixture. The VST3 API is raw FFI, so
 //! the trait impls are unsafe by nature; nothing here may panic across it.
+// vst3's enum constants are c_int on Windows and c_uint elsewhere: casts needed
+// off Windows are no-ops there.
+#![cfg_attr(windows, allow(clippy::unnecessary_cast))]
 use std::ffi::{CString, c_char, c_void};
 use std::ptr;
 use std::sync::Mutex;
@@ -856,7 +859,7 @@ impl IPluginFactory2Trait for Factory {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn GetPluginFactory() -> *mut IPluginFactory {
+extern "system" fn GetPluginFactory() -> *mut IPluginFactory {
     match ComWrapper::new(Factory).to_com_ptr::<IPluginFactory>() {
         Some(factory) => factory.into_raw(),
         None => ptr::null_mut(),
@@ -884,5 +887,17 @@ extern "C" fn ModuleEntry(_library_handle: *mut c_void) -> bool {
 #[cfg(target_os = "linux")]
 #[unsafe(no_mangle)]
 extern "C" fn ModuleExit() -> bool {
+    true
+}
+
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+extern "system" fn InitDll() -> bool {
+    true
+}
+
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+extern "system" fn ExitDll() -> bool {
     true
 }
