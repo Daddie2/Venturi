@@ -486,4 +486,8 @@ fn windows_paths_become_file_urls_with_the_drive_or_the_server() {
         file_url(Path::new(r"\\nas\media\a.mp4")),
         "file://nas/media/a.mp4"
     );
+    assert_eq!(
+        file_url(Path::new(r"\\localhost\media\a.mp4")),
+        "file:////localhost/media/a.mp4"
+    );
 }

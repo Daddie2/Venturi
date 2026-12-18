@@ -298,12 +298,19 @@ fn file_url(path: &Path) -> String {
 }
 
 /// `C:\dir\f` as `/C:/dir/f`, and `\server\share\f` as `server/share/f`: the
-/// server is the URL's host.
+/// server is the URL's host. A `localhost` host would mean this machine's root,
+/// so `\localhost\share\f` stays whole, as `//localhost/share/f`.
 #[cfg(windows)]
 fn windows_url_path(path: &str) -> String {
     let path = path.replace('\\', "/");
+    let on_localhost = |unc: &str| {
+        unc.split('/')
+            .next()
+            .is_some_and(|host| host.eq_ignore_ascii_case("localhost"))
+    };
     match path.strip_prefix("//") {
-        Some(unc) => unc.to_owned(),
+        Some(unc) if !on_localhost(unc) => unc.to_owned(),
+        Some(_) => path,
         None if path.starts_with('/') => path,
         None => format!("/{path}"),
     }
