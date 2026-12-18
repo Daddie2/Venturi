@@ -52,7 +52,9 @@ fn main() {
     // for the installs that keep libraries apart from the binary
     // ($PREFIX/lib, the AppImage's usr/lib). The linker must get it
     // literally, for the dynamic linker to expand at run time.
-    if std::env::var_os("CARGO_FEATURE_PARAKEET_WEBGPU").is_some() {
+    // A Unix linker flag: Windows finds DLLs next to the exe by itself.
+    let unix = std::env::var_os("CARGO_CFG_UNIX").is_some();
+    if std::env::var_os("CARGO_FEATURE_PARAKEET_WEBGPU").is_some() && unix {
         println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN:$ORIGIN/../lib");
     }
 }
