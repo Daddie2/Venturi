@@ -41,7 +41,18 @@ fn main() {
     // for the installs that keep libraries apart from the binary
     // ($PREFIX/lib, the AppImage's usr/lib). The linker must get it
     // literally, for the dynamic linker to expand at run time.
-    if std::env::var_os("CARGO_FEATURE_PARAKEET_WEBGPU").is_some() {
+    if std::env::var_os("CARGO_FEATURE_PARAKEET_WEBGPU").is_some() && cfg!(unix) {
         println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN:$ORIGIN/../lib");
+    }
+
+    // The exe's own icon, for Explorer and shortcuts.
+    #[cfg(windows)]
+    {
+        const ICON: &str = "../../media/icons/windows/venturi-video.ico";
+        println!("cargo:rerun-if-changed={ICON}");
+        winresource::WindowsResource::new()
+            .set_icon(ICON)
+            .compile()
+            .expect("embedding the Windows icon");
     }
 }

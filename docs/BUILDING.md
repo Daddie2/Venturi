@@ -1,6 +1,6 @@
 # Building Venturi from source
 
-Prebuilt AppImages (x86_64, aarch64) and a macOS dmg are on the
+Prebuilt AppImages (x86_64, aarch64), a macOS dmg and a Windows zip are on the
 [Releases](https://github.com/VenturiVideo/Venturi/releases) page. This
 document covers building, testing and packaging from the repository.
 
@@ -41,6 +41,19 @@ sudo apt install \
   libwayland-dev libxkbcommon-dev libx11-dev \
   libvulkan-dev mesa-vulkan-drivers \
   libasound2-dev
+```
+
+On Windows: Rust with the MSVC toolchain (the Visual Studio "Desktop
+development with C++" workload), LLVM for libclang (`winget install
+LLVM.LLVM`), and an FFmpeg 9 shared build such as BtbN's
+`ffmpeg-n9.*-win64-gpl-shared` from
+[FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases). Point the
+build at it and put its DLLs and `ffmpeg.exe` (the tests use it) on `PATH`:
+
+```powershell
+$env:FFMPEG_DIR = "C:\path\to\ffmpeg-n9.1-win64-gpl-shared"
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+$env:Path = "$env:FFMPEG_DIR\bin;$env:Path"
 ```
 
 ### libav version
@@ -256,10 +269,23 @@ codesign -vvv --deep /Applications/Venturi.app          # signature intact?
 A missing `x` is fixed with `chmod +x` on that file, a broken signature with
 `codesign --force --deep --sign - /Applications/Venturi.app`.
 
+### Windows
+
+```powershell
+scripts\build-windows.ps1
+```
+
+Needs the Windows dependencies above, with `FFMPEG_DIR` set. Produces
+`target\windows\Venturi-x86_64.zip`: `vv-app.exe` with the FFmpeg DLLs next to
+it. The `Release` workflow downloads BtbN's build and runs the same script.
+
+Release builds are GUI-subsystem executables: no console window opens, and
+started from a terminal they print to it.
+
 ### Releases
 
-`.github/workflows/release.yml` builds the AppImages (x86_64, aarch64) and the
-macOS dmg. Pushing a `v*` tag also publishes a GitHub release with the generated
+`.github/workflows/release.yml` builds the AppImages (x86_64, aarch64), the
+macOS dmg and the Windows zip. Pushing a `v*` tag also publishes a GitHub release with the generated
 artifacts attached and notes generated from the commits:
 
 ```sh

@@ -2,6 +2,9 @@
 //! viewer composes on the GPU the active clips of all the video tracks and passes
 //! the texture to egui-wgpu without readback (plans/REFACTOR_PIPELINE.md B2).
 
+// No console window on a double-click; `attach_parent_console` covers a terminal.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 #[macro_use]
 extern crate rust_i18n;
 rust_i18n::i18n!("locales", fallback = "en");
@@ -5256,7 +5259,24 @@ fn app_icon() -> Option<egui::IconData> {
     })
 }
 
+/// A GUI-subsystem exe starts without a console: started from a terminal, it
+/// prints there. Stdio a parent redirected (an MCP client's pipes) is kept.
+#[cfg(windows)]
+fn attach_parent_console() {
+    use windows_sys::Win32::System::Console::{
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+    };
+    // SAFETY: plain console calls; failing just leaves the process without one.
+    unsafe {
+        if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
 fn main() -> eframe::Result<()> {
+    #[cfg(windows)]
+    attach_parent_console();
     env_logger::init();
 
     let mut args: Vec<String> = std::env::args().skip(1).collect();

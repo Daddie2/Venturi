@@ -28,7 +28,7 @@ fi
 VERSION="${1:-$DEFAULT_VERSION}"
 [[ $VERSION == --uninstall || $VERSION == latest || $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] \
     || fail "Expected latest or a release tag such as v0.2.0."
-[[ $(uname -s) == Linux ]] || fail "This installer supports Linux. Download the macOS DMG from $RELEASES."
+[[ $(uname -s) == Linux ]] || fail "This installer supports Linux. Download the macOS DMG or the Windows zip from $RELEASES."
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 for directory in "$INSTALL_DIR" "$DATA_DIR"; do

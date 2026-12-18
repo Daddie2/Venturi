@@ -78,7 +78,7 @@ the part that has to be perfect.
   Claude Code import, cut, measure audio, look at frames and export, on its
   own or in the window you are editing. See [docs/MCP.md](docs/MCP.md).
 - **Linux first.** Developed and tested on Linux, not ported to it. Also runs
-  on Apple Silicon Macs, and possibly Windows.
+  on Apple Silicon Macs and on Windows, tested in CI like Linux.
 
 ## Install
 
@@ -106,13 +106,14 @@ menu entry, icons and MIME registration; your projects are preserved.
 AppImages may require FUSE 2; without it, run
 `venturi --appimage-extract-and-run`.
 
-For macOS or a manual Linux installation, grab the latest build from the
+For macOS, Windows or a manual Linux installation, grab the latest build from the
 [Releases](https://github.com/VenturiVideo/Venturi/releases/latest) page:
 
 | Platform | File | Notes |
 |---|---|---|
 | Linux x86_64 / aarch64 | `Venturi-<arch>.AppImage` | FFmpeg bundled. Needs a Vulkan driver. |
 | macOS (Apple Silicon) | `Venturi-arm64.dmg` | Ad-hoc signed, see [first launch on macOS](docs/BUILDING.md#opening-the-app-on-another-mac). |
+| Windows x86_64 | `Venturi-x86_64.zip` | FFmpeg bundled; unzip and run `vv-app.exe`. Unsigned: SmartScreen may warn at first launch (More info → Run anyway). |
 
 ```sh
 chmod +x Venturi-x86_64.AppImage

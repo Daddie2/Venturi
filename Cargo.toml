@@ -37,6 +37,11 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 
+# Unoptimised, bindgen (ffmpeg-sys-next's build script) overflows the 1 MiB
+# main-thread stack of Windows; dev builds get this from `package."*"`.
+[profile.release.build-override]
+opt-level = 3
+
 # Release-like speed without the single-threaded LTO build.
 [profile.fast-release]
 inherits = "release"
