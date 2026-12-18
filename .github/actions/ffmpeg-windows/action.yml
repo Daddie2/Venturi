@@ -1,0 +1,21 @@
+name: FFmpeg for Windows
+description: >-
+  Downloads BtbN's FFmpeg 9 shared GPL build and sets FFMPEG_DIR, PATH and
+  LIBCLANG_PATH (LLVM is on the runner image) for building Venturi.
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        $release = Invoke-RestMethod https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest `
+          -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }
+        $asset = $release.assets | Where-Object name -match '^ffmpeg-n9\.\d.*-win64-gpl-shared.*\.zip$' | Select-Object -First 1
+        if (-not $asset) { throw 'no FFmpeg 9 shared build in the latest BtbN release' }
+        Invoke-WebRequest $asset.browser_download_url -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
+        Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" "$env:RUNNER_TEMP\ffmpeg"
+        $dir = (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1).FullName
+        "FFMPEG_DIR=$dir" >> $env:GITHUB_ENV
+        "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+        "$dir\bin" >> $env:GITHUB_PATH
