@@ -297,12 +297,22 @@ fn file_url(path: &Path) -> String {
     url
 }
 
-/// `C:\dir\f` as `/C:/dir/f`, and `\server\share\f` as `server/share/f`: the
+/// `C:\dir\f` as `/C:/dir/f`, and `\\server\share\f` as `server/share/f`: the
 /// server is the URL's host. A `localhost` host would mean this machine's root,
-/// so `\localhost\share\f` stays whole, as `//localhost/share/f`.
+/// so `\\localhost\share\f` stays whole, as `//localhost/share/f`. A verbatim
+/// drive or UNC path is written as the plain one, since other editors can't
+/// resolve the `\\?\` prefix.
 #[cfg(windows)]
 fn windows_url_path(path: &str) -> String {
     let path = path.replace('\\', "/");
+    let plain = match path.strip_prefix("//?/") {
+        Some(rest) if matches!(rest.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic()) => {
+            Some(format!("/{rest}"))
+        }
+        Some(rest) => rest.strip_prefix("UNC/").map(|share| format!("//{share}")),
+        None => None,
+    };
+    let path = plain.unwrap_or(path);
     let on_localhost = |unc: &str| {
         unc.split('/')
             .next()
