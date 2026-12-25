@@ -1747,11 +1747,21 @@ fn zero_copy_setup_drops_another_devices_shared_decoder() {
     assert_ne!(hw[0], foreign);
 }
 
+/// Zero-copy always composes on Vulkan: on another backend, DX12 by default on
+/// Windows, the plain export rounds differently and the bytes don't match.
+fn composes_on_vulkan() -> bool {
+    vv_render::backends().contains(vv_render::wgpu::Backends::VULKAN)
+}
+
 /// The whole export, its threads included, writes the same video with
 /// zero-copy decode as without. Skipped as the test above.
 #[test]
 fn zero_copy_export_writes_the_same_video() {
     let vulkan = vec![vv_media::HwDevice::Vulkan(None)];
+    if !composes_on_vulkan() {
+        eprintln!("the plain export composes on another backend: skipped");
+        return;
+    }
     if zero_copy_setup(&vulkan, vv_core::ProcessingPrecision::Standard).is_none() {
         eprintln!("no zero-copy decode here: skipped");
         return;
@@ -1804,6 +1814,10 @@ fn zero_copy_export_to_the_vulkan_encoder_writes_the_same_video() {
                 _ => false,
             })
         });
+    if !composes_on_vulkan() {
+        eprintln!("the plain export composes on another backend: skipped");
+        return;
+    }
     if !shares_encoder || !vv_media::VideoCodec::Vulkan.is_available() {
         eprintln!("no Vulkan decode and encode on one device here: skipped");
         return;
