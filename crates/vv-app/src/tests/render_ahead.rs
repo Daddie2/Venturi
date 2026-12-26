@@ -3973,9 +3973,9 @@ fn bench_backward_scrub_with_proxy() {
     let meta = vv_media::probe(&path).unwrap();
     let hash = vv_media::content_fingerprint(&path).unwrap();
     let quality = vv_media::proxy::ProxyQuality::Medium;
-    let proxy = vv_media::proxy::proxy_path_for(hash, quality);
+    let mut proxy = vv_media::proxy::proxy_path_for(hash, quality);
     if !proxy.is_file() {
-        vv_media::proxy::generate_proxy(&path, hash, quality, &[], |_| true).unwrap();
+        proxy = vv_media::proxy::generate_proxy(&path, hash, quality, &[], |_| true).unwrap();
     }
     let pmeta = vv_media::probe(&proxy).unwrap();
     let mut project = Project::default();

@@ -182,6 +182,7 @@ pub fn generate_proxy(
         return Err(e);
     }
 
+    OUTDATED.lock().unwrap().remove(&final_path);
     if hdr {
         // The one it replaces, if any: when it cannot go now, it is not used.
         let _ = std::fs::remove_file(file_path(content_hash, quality, false));

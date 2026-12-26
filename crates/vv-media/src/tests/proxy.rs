@@ -238,6 +238,9 @@ fn only_an_untagged_proxy_of_an_hdr_source_is_outdated() {
     // An SDR proxy is what the versions without the tag made of an HDR source.
     assert!(check_proxy(&hdr, content_hash, quality));
     assert!(!proxy_exists(content_hash, quality));
+    // The source became SDR: its new proxy takes the path of the outdated one.
+    generate_proxy(&sdr, content_hash, quality, &[], |_| true).unwrap();
+    assert!(proxy_exists(content_hash, quality));
 
     generate_proxy(&hdr, content_hash, quality, &[], |_| true).unwrap();
     assert!(check_proxy(&hdr, content_hash, quality));
