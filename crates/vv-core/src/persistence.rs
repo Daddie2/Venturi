@@ -22,8 +22,6 @@ pub enum PersistenceError {
 /// never a partial write, even if saving fails or the process dies midway.
 pub fn save_project(project: &Project, path: &Path) -> Result<(), PersistenceError> {
     let contents = ron::ser::to_string_pretty(project, ron::ser::PrettyConfig::default())?;
-    // Never replace a loadable project with one that would not load.
-    ron::from_str::<Project>(&contents)?;
     let target = resolve_links(path);
     // The rename needs only the folder's permission: this keeps a file
     // that forbids writing from being replaced.
