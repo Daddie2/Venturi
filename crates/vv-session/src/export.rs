@@ -355,7 +355,7 @@ fn import(
             frame.height,
             frame.matrix,
             frame.full_range,
-            frame.ten_bit,
+            frame.ten_bit(),
         )
     })
 }
@@ -467,7 +467,7 @@ pub fn import_now(
     importer: &FrameImporter,
     frame: &Arc<vv_media::HwFrame>,
 ) -> Result<vv_render::GpuYuvFrame, ExportError> {
-    if frame.ten_bit {
+    if frame.ten_bit() {
         return Err(ExportError::failed(
             "10-bit frames cannot be scaled on the GPU",
         ));

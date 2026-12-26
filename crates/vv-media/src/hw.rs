@@ -522,8 +522,6 @@ pub struct HwFrame {
     pub target: (u32, u32),
     pub matrix: vv_core::ColorMatrix,
     pub full_range: bool,
-    /// P010 instead of NV12.
-    pub ten_bit: bool,
 }
 
 // SAFETY: a refcounted AVFrame never written again; the Vulkan image's
@@ -537,7 +535,6 @@ impl HwFrame {
         target: (u32, u32),
         matrix: vv_core::ColorMatrix,
         full_range: bool,
-        ten_bit: bool,
     ) -> Self {
         Self {
             width: frame.width(),
@@ -546,8 +543,12 @@ impl HwFrame {
             frame: reference(frame),
             matrix,
             full_range,
-            ten_bit,
         }
+    }
+
+    /// P010 instead of NV12.
+    pub fn ten_bit(&self) -> bool {
+        single_vulkan_format(&self.frame) == Some(ffi::AVPixelFormat::AV_PIX_FMT_P010LE)
     }
 
     /// A new reference to the frame: `Video::clone` would allocate a

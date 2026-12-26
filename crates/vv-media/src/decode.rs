@@ -815,19 +815,16 @@ impl Decoder {
             self.hw.as_ref().map(|hw| &hw.device),
             Some(crate::hw::HwDevice::VulkanShared(_))
         );
-        let ten_bit = match crate::hw::single_vulkan_format(decoded) {
-            Some(ffmpeg::ffi::AVPixelFormat::AV_PIX_FMT_NV12) => Some(false),
-            Some(ffmpeg::ffi::AVPixelFormat::AV_PIX_FMT_P010LE) if self.keep_ten_bits => Some(true),
-            _ => None,
+        let importable = match crate::hw::single_vulkan_format(decoded) {
+            Some(ffmpeg::ffi::AVPixelFormat::AV_PIX_FMT_NV12) => true,
+            Some(ffmpeg::ffi::AVPixelFormat::AV_PIX_FMT_P010LE) => self.keep_ten_bits,
+            _ => false,
         };
-        if self.keep_on_gpu
-            && shared
-            && let Some(ten_bit) = ten_bit
-        {
+        if self.keep_on_gpu && shared && importable {
             let matrix = guess_matrix(decoded.color_space(), decoded.height());
             let full_range = decoded.color_range() == color::Range::JPEG;
             let target = fitted_size((decoded.width(), decoded.height()), self.max_size);
-            let frame = crate::hw::HwFrame::new(decoded, target, matrix, full_range, ten_bit);
+            let frame = crate::hw::HwFrame::new(decoded, target, matrix, full_range);
             return Ok(DecodedFrame::Gpu(Arc::new(frame)));
         }
         Ok(DecodedFrame::Cpu(self.convert(decoded)?))
