@@ -1249,6 +1249,54 @@ fn position_decoder_reuses_the_open_decoder_for_a_real_seek_instead_of_reopening
     );
 }
 
+/// The decoder has the outdated proxy open when the new one is made.
+#[test]
+fn position_decoder_goes_to_the_proxy_made_again_for_an_hdr_source() {
+    let _proxies = vv_media::test_support::ProxyDir::new();
+    let dir = vv_media::test_support::TempDir::new("vv-app-render-ahead-test");
+    let hdr = vv_media::test_support::bt2020_clip(&dir, "arib-std-b67");
+    let sdr = vv_media::test_support::bt2020_clip(&dir, "bt709");
+    let (media, _) = two_media_ids();
+    let (content_hash, quality) = (0x5EED_0004, ProxyQuality::Low);
+    let generate = |source: &Path| {
+        vv_media::proxy::generate_proxy(source, content_hash, quality, &[], |_| true).unwrap()
+    };
+    let caches = SharedFrameCache::new();
+    let mut open = HashMap::new();
+    let mut position = |path: &Path| {
+        let positioned = position_decoder(
+            &caches,
+            &mut open,
+            media,
+            path,
+            0,
+            false,
+            true,
+            false,
+            HwPriority::Normal,
+            None,
+        );
+        let decoder = &mut open.get_mut(&media).unwrap().decoder;
+        let (_, frame) = decoder.next_frame().unwrap().unwrap();
+        (positioned, frame.transfer)
+    };
+
+    let outdated = generate(&sdr);
+    assert_eq!(
+        position(&outdated),
+        (Positioned::Opened, vv_core::Transfer::Sdr)
+    );
+    assert_eq!(position(&outdated).0, Positioned::Reused);
+
+    assert!(vv_media::proxy::check_proxy(&hdr, content_hash, quality));
+    generate(&hdr);
+    assert!(vv_media::proxy::proxy_exists(content_hash, quality));
+    assert_eq!(
+        position(&vv_media::proxy::proxy_path_for(content_hash, quality)),
+        (Positioned::Opened, vv_core::Transfer::Hlg)
+    );
+}
+
 /// plans/REFACTOR_PIPELINE.md proxy: a proxy becoming available in the
 /// background (or the "use proxy" toggle changing) makes a
 /// different path resolve for the same media_id — the decoder open on the

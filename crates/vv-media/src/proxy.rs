@@ -17,8 +17,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
-/// Files to replace, no longer used. A mark and not a deletion, which fails in
-/// a read-only folder and, on Windows, on a file the preview has open.
+/// Files no longer used. A mark and not a deletion, which fails in a read-only
+/// folder and, on Windows, on a file the preview has open.
 static OUTDATED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
 
 /// Trade-off between decoding speed and sharpness of the preview. Each
@@ -84,11 +84,24 @@ pub fn proxies_dir() -> PathBuf {
 /// Path of the proxy file for this `content_hash`, whether the file exists
 /// yet or not — see `proxy_exists`.
 pub fn proxy_path_for(content_hash: u64, quality: ProxyQuality) -> PathBuf {
-    proxies_dir().join(format!("{content_hash:016x}{}.mp4", quality.file_suffix()))
+    let hdr = file_path(content_hash, quality, true);
+    if hdr.is_file() {
+        hdr
+    } else {
+        file_path(content_hash, quality, false)
+    }
+}
+
+/// HDR proxies have their own name: one made before they were tagged can be
+/// open in the preview, which goes to the new one because the path changes.
+fn file_path(content_hash: u64, quality: ProxyQuality, hdr: bool) -> PathBuf {
+    let hdr = if hdr { "-hdr" } else { "" };
+    let suffix = quality.file_suffix();
+    proxies_dir().join(format!("{content_hash:016x}{suffix}{hdr}.mp4"))
 }
 
 /// Whether there is a proxy to use: `check_proxy` rules out the outdated ones.
-/// One `stat` per call: the file is written by another thread.
+/// Asks the disk at every call: the file is written by another thread.
 pub fn proxy_exists(content_hash: u64, quality: ProxyQuality) -> bool {
     let path = proxy_path_for(content_hash, quality);
     path.is_file() && !OUTDATED.lock().unwrap().contains(&path)
@@ -122,7 +135,8 @@ pub fn generate_proxy(
 
     let dir = proxies_dir();
     std::fs::create_dir_all(&dir)?;
-    let final_path = proxy_path_for(content_hash, quality);
+    let hdr = first_frame.transfer != Transfer::Sdr;
+    let final_path = file_path(content_hash, quality, hdr);
     let tmp_path = dir.join(format!(
         "{content_hash:016x}{}.tmp-{}.mp4",
         quality.file_suffix(),
@@ -168,7 +182,10 @@ pub fn generate_proxy(
         return Err(e);
     }
 
-    OUTDATED.lock().unwrap().remove(&final_path);
+    if hdr {
+        // The one it replaces, if any: when it cannot go now, it is not used.
+        let _ = std::fs::remove_file(file_path(content_hash, quality, false));
+    }
     Ok(final_path)
 }
 
