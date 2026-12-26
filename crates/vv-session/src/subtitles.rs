@@ -56,7 +56,7 @@ pub fn srt(words: &[TimelineWord], timeline_fps: f64) -> String {
 impl Cue<'_> {
     /// The words of each line, one or two.
     fn lines(&self) -> impl Iterator<Item = &[(&str, usize)]> {
-        let at = line_break(self.words.iter().map(|w| w.1)).unwrap_or(self.words.len());
+        let (at, _) = line_break(self.words.iter().map(|w| w.1));
         let (first, second) = self.words.split_at(at);
         [first, second].into_iter().filter(|line| !line.is_empty())
     }
@@ -80,7 +80,8 @@ fn cues(words: &[TimelineWord], fps: f64) -> Vec<Cue<'_>> {
                 if previous.is_some_and(|p| word.start <= p.start)
                     || continues
                         && word.end - cue.start <= longest
-                        && line_break(cue.words.iter().map(|w| w.1).chain([piece.1])).is_some() =>
+                        && line_break(cue.words.iter().map(|w| w.1).chain([piece.1])).1
+                            <= MAX_LINE_CHARS =>
             {
                 cue.words.push(piece);
                 cue.end = word.end;
@@ -112,23 +113,23 @@ fn ends_sentence(text: &str) -> bool {
 
 /// The index of the word that starts the second line, for words of
 /// `lengths` chars: the most balanced break, or the number of words when
-/// one line holds them all. `None` when two lines cannot hold them.
-fn line_break(lengths: impl Iterator<Item = usize> + Clone) -> Option<usize> {
+/// one line holds them all. With it, the length of the longer line.
+fn line_break(lengths: impl Iterator<Item = usize> + Clone) -> (usize, usize) {
     let count = lengths.clone().count();
     let total = lengths.clone().sum::<usize>() + count.saturating_sub(1);
+    let mut best = (count, total);
     if total <= MAX_LINE_CHARS {
-        return Some(count);
+        return best;
     }
     let mut first = 0;
-    let mut best: Option<(usize, usize)> = None;
     for (i, len) in lengths.take(count - 1).enumerate() {
         first += len + usize::from(i > 0);
         let longer = first.max(total - first - 1);
-        if longer <= MAX_LINE_CHARS && best.is_none_or(|(l, _)| longer < l) {
-            best = Some((longer, i + 1));
+        if longer < best.1 {
+            best = (i + 1, longer);
         }
     }
-    best.map(|(_, at)| at)
+    best
 }
 
 /// Seconds as SubRip writes them: `HH:MM:SS,mmm`.

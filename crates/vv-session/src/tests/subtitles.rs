@@ -134,6 +134,18 @@ fn words_starting_together_share_a_cue_even_past_two_lines() {
     assert_eq!(srt(&words, FPS).matches(&long).count(), 3);
 }
 
+/// Even too long for two lines, the text is not left on a single one.
+#[test]
+fn a_cue_past_two_lines_is_still_broken_in_two() {
+    let long = "a".repeat(41);
+    let words = [
+        word(0.0, 0.5, &long),
+        word(0.6, 0.9, &long),
+        word(0.6, 1.0, "end"),
+    ];
+    assert_eq!(texts(&words), [format!("{long}|{long} end")]);
+}
+
 #[test]
 fn a_word_slowed_past_seven_seconds_is_shown_for_seven() {
     assert!(srt(&[word(1.0, 11.0, "slow")], FPS).contains("00:00:01,000 --> 00:00:08,000"));
