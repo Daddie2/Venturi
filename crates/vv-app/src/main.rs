@@ -1887,7 +1887,8 @@ impl VenturiApp {
                 let native = (item.meta.width, item.meta.height);
                 if item.meta.is_image() {
                     // Decoded once at its own size, whatever the preview resolution.
-                    bytes.stills += vv_media::yuv420_frame_bytes(native.0, native.1);
+                    // Whether it has alpha is known only after decoding: assume it.
+                    bytes.stills += vv_media::yuva420_frame_bytes(native.0, native.1);
                 } else {
                     let (w, h) = sizes.max_size(media_id, item).unwrap_or(native);
                     bytes.per_frame += vv_media::yuv420_frame_bytes(w, h);

@@ -2354,8 +2354,8 @@ fn fill_segments(
                     Ok(Some((idx, frame))) => {
                         let frame_bytes = frame.byte_len();
                         if idx >= segment.source_start {
-                            if ctx.caches.bytes_used().saturating_sub(transit_bytes)
-                                >= ctx.cache_budget_bytes
+                            if ctx.caches.bytes_used().saturating_sub(transit_bytes) + frame_bytes
+                                > ctx.cache_budget_bytes
                                 && !ctx.caches.holds(&frame)
                             {
                                 if debug_enabled() {

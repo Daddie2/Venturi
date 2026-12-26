@@ -5659,7 +5659,7 @@ fn window_bytes_counts_stills_at_their_own_size() {
 
     let bytes = app.window_bytes(root, 0, 100);
 
-    assert_eq!(bytes.stills, vv_media::yuv420_frame_bytes(4000, 3000));
+    assert_eq!(bytes.stills, vv_media::yuva420_frame_bytes(4000, 3000));
     assert_eq!(bytes.per_frame, 0);
 }
 
