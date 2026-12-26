@@ -2,7 +2,6 @@
 //! the other's.
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -42,8 +41,10 @@ impl ProjectLock {
         };
         // LibreOffice's naming, which Nextcloud does not sync.
         let lock_path = project.with_file_name(format!(".~lock.{}#", name.to_string_lossy()));
-        loop {
-            let Ok(mut file) = OpenOptions::new()
+        // Bounded for filesystems whose file identities are not stable.
+        for _ in 0..10 {
+            // Never written to: it could be a symlink to some other file.
+            let Ok(file) = OpenOptions::new()
                 .write(true)
                 .create(true)
                 .truncate(false)
@@ -60,22 +61,19 @@ impl ProjectLock {
             if !is_file_at(&file, &lock_path) {
                 continue;
             }
-            let _ = file.set_len(0);
-            let _ = writeln!(file, "{}", std::process::id());
             return Ok(Self(Some(Arc::new(Held {
                 project,
                 lock_path,
                 _file: file,
             }))));
         }
+        Ok(Self::default())
     }
 }
 
 /// `path` without symlinks, even if the file does not exist yet.
 fn real_path(path: &Path) -> Option<PathBuf> {
-    if let Ok(real) = path.canonicalize() {
-        return Some(real);
-    }
+    let path = vv_core::resolve_links(path);
     let dir = match path.parent()? {
         dir if dir.as_os_str().is_empty() => Path::new("."),
         dir => dir,

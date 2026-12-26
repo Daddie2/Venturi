@@ -127,3 +127,48 @@ fn a_project_in_a_read_only_folder_still_opens() {
     set_mode(0o755);
     opened.unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_to_a_file_not_there_yet_locks_that_file() {
+    let dir = TempDir::new("vv-session-lock-dangling");
+    let path = dir.join("p.vvproj");
+    let link = dir.join("link.vvproj");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    let _session = saved_session(&link);
+
+    assert!(is_already_open(Session::default().open(&path)));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_in_place_of_the_lock_file_does_not_harm_its_target() {
+    let dir = TempDir::new("vv-session-lock-planted");
+    let path = dir.join("p.vvproj");
+    drop(saved_session(&path));
+    let other = dir.join("other");
+    std::fs::write(&other, "precious").unwrap();
+    std::os::unix::fs::symlink(&other, dir.join(".~lock.p.vvproj#")).unwrap();
+
+    let mut session = Session::default();
+    session.open(&path).unwrap();
+    drop(session);
+
+    assert_eq!(std::fs::read_to_string(&other).unwrap(), "precious");
+}
+
+#[test]
+fn a_save_finishing_after_a_project_switch_keeps_the_new_project() {
+    let dir = TempDir::new("vv-session-lock-late-save");
+    let (a, b) = (dir.join("a.vvproj"), dir.join("b.vvproj"));
+    drop(saved_session(&b));
+    let mut session = saved_session(&a);
+    let (lock, mark) = (session.lock_project(&a).unwrap(), session.change_mark());
+
+    session.open(&b).unwrap();
+    session.finish_save(a.clone(), lock, mark);
+
+    assert_eq!(session.path(), Some(b.as_path()));
+    assert!(is_already_open(Session::default().open(&b)));
+    Session::default().open(&a).unwrap();
+}

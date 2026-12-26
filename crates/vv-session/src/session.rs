@@ -119,13 +119,17 @@ impl Session {
     }
 
     /// Saved `project`, a copy of this session's taken at `mark`: the
-    /// session counts as saved only if nothing changed since.
+    /// session counts as saved only if nothing changed since. Ignored if it
+    /// has moved on to another project.
     pub fn finish_save(&mut self, path: PathBuf, lock: ProjectLock, mark: ChangeMark) {
+        if mark.epoch != self.epoch {
+            return;
+        }
         self.path = Some(path);
         self.lock = lock;
         if mark == self.change_mark() {
             self.mark_saved();
-        } else if mark.epoch == self.epoch {
+        } else {
             self.saved_generation = mark.generation;
         }
     }

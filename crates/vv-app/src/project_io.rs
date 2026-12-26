@@ -485,10 +485,10 @@ impl VenturiApp {
 
     pub(crate) fn save_project_to(&mut self, path: &Path) {
         self.store_view();
-        self.copy_library_media_into_project(path);
         match self.session.save_to(path) {
             Ok(()) => {
                 self.project_error = None;
+                self.copy_library_media_into_project(path);
                 self.remember_recent_project(path.to_path_buf());
             }
             Err(e) => {
