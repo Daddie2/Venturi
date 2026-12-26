@@ -40,6 +40,16 @@ pub struct ChangeMark {
     generation: u64,
 }
 
+/// A save written outside the session, from `Session::begin_save` to
+/// `Session::finish_save`.
+pub struct PendingSave {
+    path: PathBuf,
+    lock: ProjectLock,
+    mark: ChangeMark,
+    /// Where the project was saved when this began.
+    previous: Option<PathBuf>,
+}
+
 impl Session {
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
@@ -112,17 +122,32 @@ impl Session {
         revision
     }
 
-    /// To take before reading or writing the file at `path`, then hand to
-    /// `install_project` or `finish_save`. Fails if another session has it.
+    /// To take before reading the file at `path`, then hand to
+    /// `install_project`. Fails if another session has it.
     pub fn lock_project(&self, path: &Path) -> Result<ProjectLock, PersistenceError> {
         ProjectLock::acquire(path, &self.lock)
     }
 
-    /// Saved `project`, a copy of this session's taken at `mark`: the
-    /// session counts as saved only if nothing changed since. Ignored if it
-    /// has moved on to another project.
-    pub fn finish_save(&mut self, path: PathBuf, lock: ProjectLock, mark: ChangeMark) {
-        if mark.epoch != self.epoch {
+    /// Call it together with taking the copy of `project` to write.
+    pub fn begin_save(&self, path: &Path) -> Result<PendingSave, PersistenceError> {
+        Ok(PendingSave {
+            path: path.to_path_buf(),
+            lock: self.lock_project(path)?,
+            mark: self.change_mark(),
+            previous: self.path.clone(),
+        })
+    }
+
+    /// The copy was written: the session counts as saved only if nothing
+    /// changed since. Ignored if it has moved on to another project or file.
+    pub fn finish_save(&mut self, save: PendingSave) {
+        let PendingSave {
+            path,
+            lock,
+            mark,
+            previous,
+        } = save;
+        if mark.epoch != self.epoch || previous != self.path {
             return;
         }
         self.path = Some(path);

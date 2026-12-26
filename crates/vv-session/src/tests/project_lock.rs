@@ -163,10 +163,25 @@ fn a_save_finishing_after_a_project_switch_keeps_the_new_project() {
     let (a, b) = (dir.join("a.vvproj"), dir.join("b.vvproj"));
     drop(saved_session(&b));
     let mut session = saved_session(&a);
-    let (lock, mark) = (session.lock_project(&a).unwrap(), session.change_mark());
+    let pending = session.begin_save(&a).unwrap();
 
     session.open(&b).unwrap();
-    session.finish_save(a.clone(), lock, mark);
+    session.finish_save(pending);
+
+    assert_eq!(session.path(), Some(b.as_path()));
+    assert!(is_already_open(Session::default().open(&b)));
+    Session::default().open(&a).unwrap();
+}
+
+#[test]
+fn a_save_finishing_after_a_save_as_keeps_the_new_file() {
+    let dir = TempDir::new("vv-session-lock-late-save-as");
+    let (a, b) = (dir.join("a.vvproj"), dir.join("b.vvproj"));
+    let mut session = saved_session(&a);
+    let pending = session.begin_save(&a).unwrap();
+
+    session.save_to(&b).unwrap();
+    session.finish_save(pending);
 
     assert_eq!(session.path(), Some(b.as_path()));
     assert!(is_already_open(Session::default().open(&b)));

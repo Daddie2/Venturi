@@ -336,7 +336,7 @@ fn save_project(shared: &Shared, request: McpRequest) {
     let ToolCall::SaveProject(args) = &request.call else {
         return;
     };
-    let (project, path, lock, mark) = {
+    let (project, path, pending) = {
         let Some(slot) = shared.take_slot() else {
             return;
         };
@@ -350,26 +350,21 @@ fn save_project(shared: &Shared, request: McpRequest) {
                 );
             }
         };
-        let lock = match slot.session.lock_project(&path) {
-            Ok(lock) => lock,
+        let pending = match slot.session.begin_save(&path) {
+            Ok(pending) => pending,
             Err(e) => {
                 let e = ToolError(format!("cannot save to {}: {e}", path.display()));
                 return reply(request, Err(e));
             }
         };
-        (
-            slot.session.project.clone(),
-            path,
-            lock,
-            slot.session.change_mark(),
-        )
+        (slot.session.project.clone(), path, pending)
     };
     let result = vv_core::save_project(&project, &path)
         .map_err(|e| ToolError(format!("cannot save to {}: {e}", path.display())));
     if result.is_ok()
         && let Some(mut slot) = shared.take_slot()
     {
-        slot.session.finish_save(path.clone(), lock, mark);
+        slot.session.finish_save(pending);
     }
     reply(
         request,

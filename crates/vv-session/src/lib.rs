@@ -24,4 +24,4 @@ pub mod worker;
 pub use jobs::{JobId, OtioMerged, RelinkEnd, SessionEvent, Waker, file_label};
 pub use media_tree::MediaTree;
 pub use project_lock::ProjectLock;
-pub use session::{ChangeMark, Session, complete_legacy_media};
+pub use session::{ChangeMark, PendingSave, Session, complete_legacy_media};
