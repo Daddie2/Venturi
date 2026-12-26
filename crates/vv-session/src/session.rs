@@ -8,6 +8,7 @@ use vv_core::{
 use std::collections::HashMap;
 
 use crate::jobs::{Jobs, Waker};
+use crate::project_lock::ProjectLock;
 
 /// An open document: the project, its history and where it is saved.
 /// `project` and `history` are public so callers can borrow them apart;
@@ -18,6 +19,8 @@ pub struct Session {
     pub project: Project,
     pub history: History,
     path: Option<PathBuf>,
+    /// Of the file at `path`.
+    lock: ProjectLock,
     saved_generation: u64,
     /// `project.view` as it is in the file.
     saved_view: ProjectView,
@@ -109,10 +112,17 @@ impl Session {
         revision
     }
 
+    /// To take before reading or writing the file at `path`, then hand to
+    /// `install_project` or `finish_save`. Fails if another session has it.
+    pub fn lock_project(&self, path: &Path) -> Result<ProjectLock, PersistenceError> {
+        ProjectLock::acquire(path, &self.lock)
+    }
+
     /// Saved `project`, a copy of this session's taken at `mark`: the
     /// session counts as saved only if nothing changed since.
-    pub fn finish_save(&mut self, path: PathBuf, mark: ChangeMark) {
+    pub fn finish_save(&mut self, path: PathBuf, lock: ProjectLock, mark: ChangeMark) {
         self.path = Some(path);
+        self.lock = lock;
         if mark == self.change_mark() {
             self.mark_saved();
         } else if mark.epoch == self.epoch {
@@ -121,15 +131,18 @@ impl Session {
     }
 
     pub fn save_to(&mut self, path: &Path) -> Result<(), PersistenceError> {
+        let lock = self.lock_project(path)?;
         vv_core::save_project(&self.project, path)?;
         self.path = Some(path.to_path_buf());
+        self.lock = lock;
         self.mark_saved();
         Ok(())
     }
 
     pub fn open(&mut self, path: &Path) -> Result<(), PersistenceError> {
+        let lock = self.lock_project(path)?;
         let project = vv_core::load_project(path)?;
-        self.replace_project(project, Some(path.to_path_buf()));
+        self.replace_project(project, Some((path.to_path_buf(), lock)));
         Ok(())
     }
 
@@ -137,21 +150,24 @@ impl Session {
         self.replace_project(Project::default(), None);
     }
 
-    /// Starts over on `project` (opened from `path`, or new): empty history,
+    /// Starts over on `project` (opened from `file`, or new): empty history,
     /// nothing unsaved. Fills in the media fields older projects lack.
-    pub fn replace_project(&mut self, mut project: Project, path: Option<PathBuf>) {
+    pub fn replace_project(&mut self, mut project: Project, file: Option<(PathBuf, ProjectLock)>) {
         complete_legacy_media(&mut project);
-        self.install_project(project, path);
+        self.install_project(project, file);
     }
 
     /// Like `replace_project`, for a project `complete_legacy_media` already
     /// went through (it reads the media files: slow, better done first).
-    pub fn install_project(&mut self, project: Project, path: Option<PathBuf>) {
+    pub fn install_project(&mut self, project: Project, file: Option<(PathBuf, ProjectLock)>) {
         self.project = project;
         self.history = History::default();
         // The new history counts from 0 again.
         self.synced_timeline_generation = self.history.generation();
-        self.path = path;
+        (self.path, self.lock) = match file {
+            Some((path, lock)) => (Some(path), lock),
+            None => Default::default(),
+        };
         self.epoch += 1;
         self.mark_saved();
     }

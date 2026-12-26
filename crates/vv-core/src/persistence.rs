@@ -16,6 +16,8 @@ pub enum PersistenceError {
     Ron(#[from] ron::Error),
     #[error("RON error: {0}")]
     RonParse(#[from] ron::error::SpannedError),
+    #[error("the project is already open in another Venturi")]
+    AlreadyOpen,
 }
 
 /// Atomic: the file at `path` is either the previous project or the new one,
