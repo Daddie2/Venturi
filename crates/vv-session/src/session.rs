@@ -147,7 +147,14 @@ impl Session {
             mark,
             previous,
         } = save;
-        if mark.epoch != self.epoch || previous != self.path {
+        if mark.epoch != self.epoch {
+            return;
+        }
+        if previous != self.path {
+            // Another path to the same file: it now holds the older copy.
+            if lock.is_same(&self.lock) {
+                self.saved_generation = mark.generation;
+            }
             return;
         }
         self.path = Some(path);

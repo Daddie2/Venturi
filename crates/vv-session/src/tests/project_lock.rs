@@ -187,3 +187,27 @@ fn a_save_finishing_after_a_save_as_keeps_the_new_file() {
     assert!(is_already_open(Session::default().open(&b)));
     Session::default().open(&a).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn a_late_save_over_a_newer_one_through_a_symlink_leaves_it_unsaved() {
+    let dir = TempDir::new("vv-session-lock-late-alias");
+    let (path, link) = (dir.join("p.vvproj"), dir.join("link.vvproj"));
+    let mut session = saved_session(&path);
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    let pending = session.begin_save(&path).unwrap();
+
+    session.create_timeline(vv_core::Timeline {
+        name: "Newer".into(),
+        fps: vv_core::Rational::new(25, 1),
+        resolution: (64, 48),
+        tracks: Vec::new(),
+        markers: Vec::new(),
+        master: Default::default(),
+    });
+    session.save_to(&link).unwrap();
+    session.finish_save(pending);
+
+    assert!(session.has_unsaved_changes());
+    assert_eq!(session.path(), Some(link.as_path()));
+}
