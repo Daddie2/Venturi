@@ -13,7 +13,13 @@ use ffmpeg::format::{self, Pixel};
 use ffmpeg::software::scaling::{context::Context as Scaler, flag::Flags};
 use ffmpeg::util::color;
 use ffmpeg_next as ffmpeg;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+
+/// Files to replace, no longer used. A mark and not a deletion, which fails in
+/// a read-only folder and, on Windows, on a file the preview has open.
+static OUTDATED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
 
 /// Trade-off between decoding speed and sharpness of the preview. Each
 /// quality has its own file, so switching back does not regenerate.
@@ -81,10 +87,11 @@ pub fn proxy_path_for(content_hash: u64, quality: ProxyQuality) -> PathBuf {
     proxies_dir().join(format!("{content_hash:016x}{}.mp4", quality.file_suffix()))
 }
 
-/// One `stat` per call instead of in-memory state: the file is written by
-/// another thread, so no synchronization is needed this way.
+/// Whether there is a proxy to use: `check_proxy` rules out the outdated ones.
+/// One `stat` per call: the file is written by another thread.
 pub fn proxy_exists(content_hash: u64, quality: ProxyQuality) -> bool {
-    proxy_path_for(content_hash, quality).is_file()
+    let path = proxy_path_for(content_hash, quality);
+    path.is_file() && !OUTDATED.lock().unwrap().contains(&path)
 }
 
 /// Generates the proxy and writes it atomically (temporary file + `rename`),
@@ -152,26 +159,34 @@ pub fn generate_proxy(
                 return Err(crate::MediaError::Cancelled);
             }
         }
-        enc.finish()
+        enc.finish()?;
+        std::fs::rename(&tmp_path, &final_path)?;
+        Ok(())
     })();
     if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp_path);
         return Err(e);
     }
 
-    std::fs::rename(&tmp_path, &final_path)?;
+    OUTDATED.lock().unwrap().remove(&final_path);
     Ok(final_path)
 }
 
-/// Deletes the proxy of an HDR source made before proxies carried the HDR tag:
-/// the preview would show other colors than the export. `true` if deleted.
-/// Opens the files: not for the UI thread.
-pub fn remove_outdated_proxy(source_path: &Path, content_hash: u64, quality: ProxyQuality) -> bool {
+/// Marks the proxy of an HDR source made before proxies carried the HDR tag:
+/// the preview would show other colors than the export. `false` if the source
+/// could not be read to tell. Opens the files: not for the UI thread.
+pub fn check_proxy(source_path: &Path, content_hash: u64, quality: ProxyQuality) -> bool {
     let proxy_path = proxy_path_for(content_hash, quality);
-    proxy_path.is_file()
-        && first_transfer(&proxy_path) == Some(Transfer::Sdr)
-        && first_transfer(source_path).is_some_and(|t| t != Transfer::Sdr)
-        && std::fs::remove_file(&proxy_path).is_ok()
+    if !proxy_path.is_file() || first_transfer(&proxy_path) != Some(Transfer::Sdr) {
+        return true;
+    }
+    let Some(source) = first_transfer(source_path) else {
+        return false;
+    };
+    if source != Transfer::Sdr {
+        OUTDATED.lock().unwrap().insert(proxy_path);
+    }
+    true
 }
 
 /// From the first frame, like the tag `generate_proxy` writes: a new proxy is

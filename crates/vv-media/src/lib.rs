@@ -108,6 +108,24 @@ pub mod test_support {
         }
     }
 
+    /// Proxy folder of its own for a test, removed on drop.
+    pub struct ProxyDir(#[allow(dead_code)] TempDir);
+
+    impl ProxyDir {
+        #[allow(clippy::new_without_default)]
+        pub fn new() -> Self {
+            let dir = TempDir::new("vv-proxies-test");
+            crate::disk_cache::set_dir("proxies", Some(dir.to_path_buf()));
+            Self(dir)
+        }
+    }
+
+    impl Drop for ProxyDir {
+        fn drop(&mut self) {
+            crate::disk_cache::set_dir("proxies", None);
+        }
+    }
+
     /// Grey BT.2020 clip in `dir`, tagged with the transfer `trc`.
     pub fn bt2020_clip(dir: &Path, trc: &str) -> PathBuf {
         let path = dir.join(format!("{trc}.mp4"));

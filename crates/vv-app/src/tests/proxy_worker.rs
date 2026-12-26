@@ -56,37 +56,43 @@ fn pause_holds_the_queue_and_resume_completes_it() {
     assert_eq!(progress.fraction, 1.0);
 }
 
-/// The outdated proxy goes away while the queue is still paused: the preview
-/// is back on the original without waiting for the new one.
+/// An outdated proxy goes out of use while the queue is paused, also when it
+/// arrives after another media is already waiting to be generated.
 #[test]
-fn an_outdated_hdr_proxy_is_removed_and_made_again() {
+fn an_outdated_hdr_proxy_is_not_used_and_made_again() {
+    let _proxies = vv_media::test_support::ProxyDir::new();
     let dir = vv_media::test_support::TempDir::new("vv-app-proxy-worker-test");
     let hdr = vv_media::test_support::bt2020_clip(&dir, "arib-std-b67");
     let sdr = vv_media::test_support::bt2020_clip(&dir, "bt709");
-    let content_hash = 0x5EED_0002;
+    let (first, outdated) = (0x5EED_0002, 0x5EED_0003);
     let quality = ProxyQuality::Low;
-    let proxy_path = vv_media::proxy::proxy_path_for(content_hash, quality);
-    let _ = std::fs::remove_file(&proxy_path);
-    vv_media::proxy::generate_proxy(&sdr, content_hash, quality, &[], |_| true).unwrap();
+    let exists = |hash| vv_media::proxy::proxy_exists(hash, quality);
+    vv_media::proxy::generate_proxy(&sdr, outdated, quality, &[], |_| true).unwrap();
 
     let worker = ProxyWorker::spawn(quality);
     worker.set_paused(true);
-    worker.enqueue(hdr.clone(), content_hash, 25);
+    worker.enqueue(hdr.clone(), first, 25);
+    std::thread::sleep(Duration::from_millis(300));
+    // Unreadable source: still usable, and checked again the next time.
+    worker.enqueue(dir.join("missing.mp4"), outdated, 25);
     wait_until(
-        || worker.state(content_hash) == Some(ProxyState::Queued),
+        || worker.shared.unchecked.lock().unwrap().contains(&outdated),
+        "unreadable source never noticed",
+    );
+    assert!(exists(outdated));
+    worker.enqueue(hdr, outdated, 25);
+    wait_until(|| !exists(outdated), "outdated proxy still in use");
+    wait_until(
+        || worker.state(outdated) == Some(ProxyState::Queued),
         "outdated proxy never queued again",
     );
-    assert!(!proxy_path.exists());
 
     worker.set_paused(false);
-    wait_until(
-        || worker.state(content_hash) == Some(ProxyState::Ready),
-        "proxy never made again",
-    );
-    assert!(proxy_path.exists());
-    assert!(!vv_media::proxy::remove_outdated_proxy(
-        &hdr,
-        content_hash,
-        quality
-    ));
+    for hash in [first, outdated] {
+        wait_until(
+            || worker.state(hash) == Some(ProxyState::Ready),
+            "proxy never made",
+        );
+        assert!(exists(hash));
+    }
 }
