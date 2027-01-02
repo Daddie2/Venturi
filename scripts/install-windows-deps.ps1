@@ -80,7 +80,7 @@ if (-not (Test-Path (Join-Path $ffmpeg 'bin\avcodec-*.dll'))) {
         throw "Checksum mismatch for $name.zip: expected $sha256, got $actual"
     }
     Expand-Archive -Path $zip -DestinationPath $deps -Force
-    Rename-Item (Join-Path $deps $name) $ffmpeg
+    Rename-Item (Join-Path $deps $name) 'ffmpeg'
     Remove-Item $zip
 }
 
